@@ -371,6 +371,12 @@ details.archive .table-card{margin-top:8px}
       <div id="play-notice"></div>
       <div class="kpi-row" id="kpi-play-row"></div>
 
+      <div class="section-title">Darček Premium (free 2 dni)</div>
+      <div id="gift-notice"></div>
+      <div class="kpi-row" id="kpi-gift-row"></div>
+      <div class="table-card" id="gift-days-card" style="display:none"><h3>Zapnutia po dňoch</h3><table id="tbl-gift-days"><thead><tr><th>Deň</th><th>Zapli spolu</th><th>iOS</th><th>Android</th></tr></thead><tbody></tbody></table></div>
+      <div id="gift-compare"></div>
+
       <div class="section-title">Predplatné</div>
       <div class="table-card"><table id="tbl-subs"><thead><tr><th>Používateľ</th><th>Predplatné</th><th>Dátum</th><th>Krajina</th><th>Registrácia</th></tr></thead><tbody></tbody></table></div>
 
@@ -811,6 +817,7 @@ function renderOverviewPage(){
   renderOverviewCharts(users);
   renderStore();
   renderPlay();
+  renderGift();
   renderSubscribers(users);
   renderCountries(users);
   renderFeedback(d.feedback||[]);
@@ -876,6 +883,45 @@ function renderPlay(){
     (playRows().some(r=>r.metric==='listing_visitors')?`<div class="kpi purple"><div class="kpi-label">Návštevy stránky obchodu</div><div class="kpi-value">${fmt(playSum('listing_visitors'))}</div><div class="kpi-sub">za 30 dní ${fmt(playSum('listing_visitors',since))} · získaní ${fmt(playSum('listing_acquisitions'))}</div></div>`:'')+
     (sales?kpi('green','Predaje Google Play','sale',` · hrubé ${playMoney('gross')}`):'')+
     (playRows().some(r=>r.metric==='refund')?kpi('red','Vrátené platby','refund',` · ${playMoney('refund_gross')}`):'');
+}
+
+function giftPct(v){return v==null?'—':String(v).replace('.',',')+' %'}
+function renderGift(){
+  const g=dashData&&dashData.gift,box=document.getElementById('gift-notice'),row=document.getElementById('kpi-gift-row');
+  const days=document.getElementById('gift-days-card'),cmp=document.getElementById('gift-compare');
+  days.style.display='none';cmp.innerHTML='';row.innerHTML='';
+  if(!g||!g.available){
+    box.innerHTML=g&&g.reason==='error'
+      ?'<div class="notice err"><strong>Darček sa nepodarilo načítať.</strong> Zvyšok panela funguje, skús obnoviť neskôr.</div>'
+      :'<div class="notice"><strong>Darček ešte nie je na serveri.</strong> Sekcia sa ukáže po nasadení databázovej časti darčeka.</div>';
+    return;
+  }
+  const c=g.campaign,a=g.activations,cv=g.conversion,k=g.cost;
+  const stateText={off:'vypnutá',before:'ešte nezačala',running:'beží',ended:'skončila'};
+  if(!c)box.innerHTML='<div class="notice"><strong>Kampaň darčeka ešte nie je založená.</strong> Nikto si darček zatiaľ nezapol.</div>';
+  else{
+    const when=` Platí od ${fDay(c.startsAt)} do ${fDay(new Date(Date.parse(c.endsAt)-864e5))} vrátane, darček trvá ${esc(c.durationHours)} h.`;
+    const empty=a.total===0?' <strong>Zatiaľ si darček nikto nezapol</strong>'+(c.state==='off'?', kampaň čaká na zapnutie.':'.'):'';
+    box.innerHTML=`<div class="notice"><strong>Kampaň „${esc(c.id)}“ je ${stateText[c.state]||esc(c.state)}.</strong>${c.state==='off'&&a.total===0?'':when}${empty}</div>`;
+  }
+  const kp=(cls,label,val,sub)=>`<div class="kpi ${cls}"><div class="kpi-label">${label}</div><div class="kpi-value">${val}</div><div class="kpi-sub">${sub}</div></div>`;
+  const ge=cv.gift,ot=cv.others;
+  row.innerHTML=
+    kp('blue','Zapli darček',fmt(a.total),`iOS ${fmt(a.byPlatform.ios)} · Android ${fmt(a.byPlatform.android)}${a.byPlatform.unknown?` · neznáme ${fmt(a.byPlatform.unknown)}`:''}<br>práve beží ${fmt(a.running)} · skončilo ${fmt(a.ended)}`)+
+    kp('cyan','Ešte nevyužili',fmt(g.eligible.notYetUsed),`neplatiaci bez zapnutia · využitie ponuky ${giftPct(g.eligible.usedSharePercent)}`)+
+    kp('green','Zaplatili po darčeku',`${fmt(ge.paid)}${ge.accounts?` z ${fmt(ge.accounts)}`:''}`,`mesačné ${fmt(ge.monthly)} · ročné ${fmt(ge.yearly)} · BYOK ${fmt(ge.byok)}<br>${ge.paid?`za ${ge.daysToPayMedian==null?'—':String(ge.daysToPayMedian).replace('.',',')} dňa/dní od zapnutia (medián, približne)`:'zatiaľ nikto'}`)+
+    kp('purple','Podiel platiacich',`${giftPct(ge.sharePercent)} <span style="font-size:14px;color:var(--text2)">vs ${giftPct(ot.sharePercent)}</span>`,`darček ${fmt(ge.paid)}/${fmt(ge.accounts)} · ostatní neplatiaci ${fmt(ot.paid)}/${fmt(ot.accounts)}`)+
+    kp('red','Náklady na AI z darčeka',fU(k.totalUsd),`na obdarovaného ${fU(k.perGiftedUsd)} · na toho, kto AI použil ${fU(k.perUsingAiUsd)}<br>${fmt(k.requests)} požiadaviek od ${fmt(k.usersWithRequests)} ľudí`);
+  if(a.byDay.length){
+    days.style.display='';
+    document.querySelector('#tbl-gift-days tbody').innerHTML=a.byDay.slice().reverse().map(d=>`<tr><td>${esc(d.date)}</td><td>${fmt(d.total)}</td><td>${fmt(d.ios)}</td><td>${fmt(d.android)}</td></tr>`).join('');
+  }
+  const notes=[];
+  notes.push('<strong>Porovnanie nie je pokus.</strong> Darček si vyberajú sami, takže tí, čo si ho zapli, sa od ostatných líšia (zvedavosť, aktivita), a rozdiel v podiele platiacich nie je účinok darčka. Čísla sú orientačné: platiaci = predplatné alebo BYOK, ktoré dnes platí a vzniklo po začiatku kampane; zrušené sa nezráta. Dni od zapnutia vychádzajú z posledného zápisu riadka, obnovenie ich posúva.');
+  notes.push(`<strong>Čo je namerané a čo odhad.</strong> Namerané sú tokeny zo záznamov AI (premium_usage) v 48-hodinovom okne každého obdarovaného. Suma je <strong>odhad</strong>: tokeny × cenník modelov z OpenRouteru, nie jeho faktúra. Streamované požiadavky majú zapísané 0 tokenov (${fmt(k.requestsWithoutTokens)} v okne darčeka), preto je skutočná spotreba vyššia.${k.unpricedModels.length?` Bez ceny v cenníku: ${k.unpricedModels.map(esc).join(', ')}.`:''}`);
+  if(a.internalExcluded||a.accountDeleted)notes.push(`Mimo porovnania a nákladov: testerské účty ${fmt(a.internalExcluded)}, zmazané účty ${fmt(a.accountDeleted)} (zmazaný účet sa zráta len medzi zapnutiami).`);
+  notes.push('Odmietnuté pokusy (zariadenie už použité, mimo okna) server nikam nezapisuje, preto tu nie sú.');
+  cmp.innerHTML=notes.map(n=>`<div class="notice">${n}</div>`).join('');
 }
 
 function renderOverviewCharts(users){
