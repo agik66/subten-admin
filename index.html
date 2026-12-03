@@ -376,6 +376,8 @@ details.archive .table-card{margin-top:8px}
       <div class="kpi-row" id="kpi-gift-row"></div>
       <div class="table-card" id="gift-days-card" style="display:none"><h3>Zapnutia po dňoch</h3><table id="tbl-gift-days"><thead><tr><th>Deň</th><th>Zapli spolu</th><th>iOS</th><th>Android</th></tr></thead><tbody></tbody></table></div>
       <div id="gift-compare"></div>
+      <div class="kpi-row" id="kpi-giftcard-row"></div>
+      <div id="giftcard-notice"></div>
 
       <div class="section-title">Úvodné nastavenie (kde ľudia končia)</div>
       <div id="onb-notice"></div>
@@ -824,6 +826,7 @@ function renderOverviewPage(){
   renderPlay();
   renderGift();
   renderOnboarding();
+  renderGiftCard();
   renderSubscribers(users);
   renderCountries(users);
   renderFeedback(d.feedback||[]);
@@ -889,6 +892,19 @@ function renderPlay(){
     (playRows().some(r=>r.metric==='listing_visitors')?`<div class="kpi purple"><div class="kpi-label">Návštevy stránky obchodu</div><div class="kpi-value">${fmt(playSum('listing_visitors'))}</div><div class="kpi-sub">za 30 dní ${fmt(playSum('listing_visitors',since))} · získaní ${fmt(playSum('listing_acquisitions'))}</div></div>`:'')+
     (sales?kpi('green','Predaje Google Play','sale',` · hrubé ${playMoney('gross')}`):'')+
     (playRows().some(r=>r.metric==='refund')?kpi('red','Vrátené platby','refund',` · ${playMoney('refund_gross')}`):'');
+}
+
+function renderGiftCard(){
+  const c=dashData&&dashData.giftCard,row=document.getElementById('kpi-giftcard-row'),box=document.getElementById('giftcard-notice');
+  row.innerHTML='';box.innerHTML='';
+  if(!c)return;
+  const kp=(cls,label,val,sub)=>`<div class="kpi ${cls}"><div class="kpi-label">${label}</div><div class="kpi-value">${val}</div><div class="kpi-sub">${sub}</div></div>`;
+  if(!c.shown){box.innerHTML='<div class="notice"><strong>Karta darčeka: zatiaľ žiadne dáta.</strong> Zobrazenia počíta až verzia 1.1.4.</div>';return}
+  row.innerHTML=kp('blue','Kartu darčeka videli',fmt(c.shown),`iOS ${fmt(c.ios)} · Android ${fmt(c.android)}`)+
+    kp('green','Z nich darček zapli',giftPct(c.activatedPercent),`${fmt(c.activated)} z ${fmt(c.shown)}`)+
+    kp('orange','Kartu zavreli',fmt(c.dismissed),'krížikom, bez zapnutia')+
+    kp('purple','Pripomenúť neskôr',fmt(c.snoozed),'ťukli na odloženie');
+  box.innerHTML='<div class="notice">Rátajú sa len účty z verzie 1.1.4 a novšej. Kto kartu nevidel, nie je tu vôbec.</div>';
 }
 
 const ONB_LABEL={welcome:'Uvítanie',profile:'Profil',activity:'Aktivita',goal:'Cieľ',health_screening:'Zdravotné otázky (len Android, chudnutie)',consent:'Súhlasy (len Android)',done:'Dokončili'};
