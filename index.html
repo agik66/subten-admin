@@ -377,6 +377,11 @@ details.archive .table-card{margin-top:8px}
       <div class="table-card" id="gift-days-card" style="display:none"><h3>Zapnutia po dňoch</h3><table id="tbl-gift-days"><thead><tr><th>Deň</th><th>Zapli spolu</th><th>iOS</th><th>Android</th></tr></thead><tbody></tbody></table></div>
       <div id="gift-compare"></div>
 
+      <div class="section-title">Úvodné nastavenie (kde ľudia končia)</div>
+      <div id="onb-notice"></div>
+      <div class="kpi-row" id="kpi-onb-row"></div>
+      <div class="table-card" id="onb-card" style="display:none"><h3>Posledný krok účtu</h3><table id="tbl-onb"><thead><tr><th>Krok</th><th>Účty</th><th>Podiel</th><th>iOS</th><th>Android</th></tr></thead><tbody></tbody></table></div>
+
       <div class="section-title">Predplatné</div>
       <div class="table-card"><table id="tbl-subs"><thead><tr><th>Používateľ</th><th>Predplatné</th><th>Dátum</th><th>Krajina</th><th>Registrácia</th></tr></thead><tbody></tbody></table></div>
 
@@ -818,6 +823,7 @@ function renderOverviewPage(){
   renderStore();
   renderPlay();
   renderGift();
+  renderOnboarding();
   renderSubscribers(users);
   renderCountries(users);
   renderFeedback(d.feedback||[]);
@@ -883,6 +889,22 @@ function renderPlay(){
     (playRows().some(r=>r.metric==='listing_visitors')?`<div class="kpi purple"><div class="kpi-label">Návštevy stránky obchodu</div><div class="kpi-value">${fmt(playSum('listing_visitors'))}</div><div class="kpi-sub">za 30 dní ${fmt(playSum('listing_visitors',since))} · získaní ${fmt(playSum('listing_acquisitions'))}</div></div>`:'')+
     (sales?kpi('green','Predaje Google Play','sale',` · hrubé ${playMoney('gross')}`):'')+
     (playRows().some(r=>r.metric==='refund')?kpi('red','Vrátené platby','refund',` · ${playMoney('refund_gross')}`):'');
+}
+
+const ONB_LABEL={welcome:'Uvítanie',profile:'Profil',activity:'Aktivita',goal:'Cieľ',health_screening:'Zdravotné otázky (len Android, chudnutie)',consent:'Súhlasy (len Android)',done:'Dokončili'};
+function renderOnboarding(){
+  const o=dashData&&dashData.onboarding,box=document.getElementById('onb-notice'),row=document.getElementById('kpi-onb-row'),card=document.getElementById('onb-card');
+  const kp=(cls,label,val,sub)=>`<div class="kpi ${cls}"><div class="kpi-label">${label}</div><div class="kpi-value">${val}</div><div class="kpi-sub">${sub}</div></div>`;
+  row.innerHTML='';card.style.display='none';
+  if(!o){box.innerHTML='<div class="notice"><strong>Sekcia ešte nie je na serveri.</strong> Ukáže sa po nasadení funkcie.</div>';return}
+  if(!o.recorded){box.innerHTML='<div class="notice"><strong>Zatiaľ žiadne dáta.</strong> Krok zapisuje až verzia appky so skráteným nastavením. Staršie verzie nezapisujú nič.'+(o.withoutEmail?` Účty bez e-mailu: ${fmt(o.withoutEmail)}.`:'')+'</div>';return}
+  box.innerHTML='<div class="notice">Rátajú sa len účty z verzií, ktoré krok zapisujú. Riadok hovorí, kde účet skončil: „Uvítanie“ znamená, že človek appku otvoril a ďalej nešiel.</div>';
+  const left=o.recorded-o.done;
+  row.innerHTML=kp('green','Dokončili nastavenie',giftPct(o.donePercent),`${fmt(o.done)} z ${fmt(o.recorded)} účtov`)+
+    kp('orange','Skončili počas nastavenia',fmt(left),'nedošli na obrazovku Dnes')+
+    kp('cyan','Účty bez e-mailu',fmt(o.withoutEmail),'používajú appku bez prihlásenia');
+  card.style.display='';
+  document.querySelector('#tbl-onb tbody').innerHTML=o.rows.filter(r=>r.total||ONB_LABEL[r.step]).map(r=>`<tr><td>${esc(ONB_LABEL[r.step]||r.step)}</td><td>${fmt(r.total)}</td><td>${giftPct(Math.round(r.total/o.recorded*1000)/10)}</td><td>${fmt(r.ios)}</td><td>${fmt(r.android)}</td></tr>`).join('');
 }
 
 function giftPct(v){return v==null?'—':String(v).replace('.',',')+' %'}
