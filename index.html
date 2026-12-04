@@ -476,6 +476,47 @@ details.archive .table-card{margin-top:8px}
             <option value="seen">Posledná aktivita</option>
           </select>
         </label>
+        <label class="field">Dni s AI aspoň <input type="number" id="utf-aidays" min="0" step="1" placeholder="0" style="width:70px" oninput="onUserTblFilter()"></label>
+        <label class="field">Účet
+          <select id="utf-account" onchange="onUserTblFilter()">
+            <option value="all">Všetky</option>
+            <option value="real">S e-mailom</option>
+            <option value="guest">Hostia</option>
+          </select>
+        </label>
+        <label class="field">Nastavenie
+          <select id="utf-onb" onchange="onUserTblFilter()">
+            <option value="all">Všetci</option>
+            <option value="done">Dokončili</option>
+            <option value="open">Nedokončili</option>
+            <option value="unknown">Nevieme (staršia verzia)</option>
+          </select>
+        </label>
+        <label class="field">Darček
+          <select id="utf-gift" onchange="onUserTblFilter()">
+            <option value="all">Všetci</option>
+            <option value="active">Beží</option>
+            <option value="ended">Skončil</option>
+            <option value="ended-free">Skončil a nekúpili</option>
+            <option value="never">Nezapli</option>
+          </select>
+        </label>
+        <label class="field">Vrátili sa
+          <select id="utf-back" onchange="onUserTblFilter()">
+            <option value="all">Všetci</option>
+            <option value="yes">Áno, po prvom dni</option>
+            <option value="no">Nie</option>
+          </select>
+        </label>
+        <label class="field">Kód
+          <select id="utf-promo" onchange="onUserTblFilter()">
+            <option value="all">Všetci</option>
+            <option value="yes">S kódom</option>
+            <option value="no">Bez kódu</option>
+          </select>
+        </label>
+        <label class="field">Verzia <select id="utf-version" onchange="onUserTblFilter()"><option value="all">Všetky</option></select></label>
+        <label class="field">Jazyk <select id="utf-lang" onchange="onUserTblFilter()"><option value="all">Všetky</option></select></label>
         <label class="field">Krajina <select id="utf-country" onchange="onUserTblFilter()"><option value="all">Všetky</option></select></label>
         <label class="field">Reg. od <input type="date" id="utf-from" onchange="onUserTblFilter()"></label>
         <label class="field">do <input type="date" id="utf-to" onchange="onUserTblFilter()"></label>
@@ -1198,6 +1239,7 @@ function renderUsersPage(){
 
   renderCohorts(users);
   populateCountryFilter();
+  populateUserFilters();
   renderUsers();
   if(!mapDrawn){renderGeoMap(users);mapDrawn=true}
 }
@@ -1217,13 +1259,30 @@ function renderCohorts(users){
 }
 
 // Filtre tabuľky používateľov (nad načítanými riadkami)
-let userTblFilters={q:'',status:'all',platform:'all',country:'all',usage:'all',sort:'new',from:'',to:'',internal:false,groupByDay:false};
+let userTblFilters={q:'',status:'all',platform:'all',country:'all',usage:'all',sort:'new',aiDays:0,account:'all',onb:'all',gift:'all',back:'all',promo:'all',version:'all',lang:'all',from:'',to:'',internal:false,groupByDay:false};
 
 function populateCountryFilter(){
   const sel=document.getElementById('utf-country'),cur=sel.value;
   const list=[...new Set(allUsers().map(u=>u.country).filter(Boolean))].sort();
   sel.innerHTML='<option value="all">Všetky</option>'+list.map(c=>`<option value="${esc(c)}">${esc(COUNTRY_NAME[c]||c)}</option>`).join('');
   sel.value=list.includes(cur)?cur:'all';
+}
+
+const userLang=u=>u.locale?String(u.locale).toLowerCase().split(/[-_@]/)[0]:null;
+function giftState(u){
+  if(!u.gift_expires_at)return'never';
+  return new Date(u.gift_expires_at)>new Date()?'active':'ended';
+}
+function fillSelect(id,values,label){
+  const sel=document.getElementById(id),cur=sel.value;
+  sel.innerHTML='<option value="all">Všetky</option>'+values.map(v=>`<option value="${esc(v)}">${esc(label?label(v):v)}</option>`).join('');
+  sel.value=values.includes(cur)?cur:'all';
+}
+function populateUserFilters(){
+  const users=allUsers();
+  const versions=[...new Set(users.map(u=>u.app_version).filter(Boolean))].sort((a,b)=>b.localeCompare(a,undefined,{numeric:true}));
+  fillSelect('utf-version',versions);
+  fillSelect('utf-lang',[...new Set(users.map(userLang).filter(Boolean))].sort());
 }
 
 function visibleUsers(){
@@ -1238,6 +1297,23 @@ function visibleUsers(){
     if(f.usage==='quiet30'&&activeWithin(u,30))return false;
     if(f.usage==='ai'&&!(u.requests>0))return false;
     if(f.usage==='noai'&&u.requests>0)return false;
+    if(f.aiDays>0&&!((u.ai_days||0)>=f.aiDays))return false;
+    if(f.account==='real'&&!u.email)return false;
+    if(f.account==='guest'&&u.email)return false;
+    if(f.onb==='done'&&u.onboarding_step!=='done')return false;
+    if(f.onb==='open'&&(!u.onboarding_step||u.onboarding_step==='done'))return false;
+    if(f.onb==='unknown'&&u.onboarding_step)return false;
+    if(f.gift!=='all'){
+      const g=giftState(u);
+      if(f.gift==='ended-free'){if(g!=='ended'||isSubscriber(u))return false}
+      else if(g!==f.gift)return false;
+    }
+    if(f.back==='yes'&&!cameBack(u))return false;
+    if(f.back==='no'&&cameBack(u))return false;
+    if(f.promo==='yes'&&!u.promo)return false;
+    if(f.promo==='no'&&u.promo)return false;
+    if(f.version!=='all'&&u.app_version!==f.version)return false;
+    if(f.lang!=='all'&&userLang(u)!==f.lang)return false;
     if(f.q){
       const hay=[u.email,u.id,u.fullId,u.display_name].filter(Boolean).join(' ').toLowerCase();
       if(!hay.includes(f.q.toLowerCase()))return false;
@@ -1289,6 +1365,14 @@ function onUserTblFilter(){
     country:document.getElementById('utf-country').value,
     usage:document.getElementById('utf-usage').value,
     sort:document.getElementById('utf-sort').value,
+    aiDays:Math.max(0,parseInt(document.getElementById('utf-aidays').value,10)||0),
+    account:document.getElementById('utf-account').value,
+    onb:document.getElementById('utf-onb').value,
+    gift:document.getElementById('utf-gift').value,
+    back:document.getElementById('utf-back').value,
+    promo:document.getElementById('utf-promo').value,
+    version:document.getElementById('utf-version').value,
+    lang:document.getElementById('utf-lang').value,
     from:document.getElementById('utf-from').value,
     to:document.getElementById('utf-to').value,
     internal:document.getElementById('utf-internal').checked,
@@ -1301,8 +1385,9 @@ function onUserTblFilter(){
 
 function clearUserTblFilters(){
   document.getElementById('utf-search').value='';
-  ['utf-status','utf-platform','utf-country','utf-usage'].forEach(id=>{document.getElementById(id).value='all'});
+  ['utf-status','utf-platform','utf-country','utf-usage','utf-account','utf-onb','utf-gift','utf-back','utf-promo','utf-version','utf-lang'].forEach(id=>{document.getElementById(id).value='all'});
   document.getElementById('utf-sort').value='new';
+  document.getElementById('utf-aidays').value='';
   ['utf-from','utf-to'].forEach(id=>{document.getElementById(id).value=''});
   ['utf-internal','utf-groupday'].forEach(id=>{document.getElementById(id).checked=false});
   onUserTblFilter();
@@ -1641,9 +1726,9 @@ function exportCSV(){
   if(!dashData)return;
   // Export zobrazených riadkov: čo vidíš vo filtri, to dostaneš
   const q=v=>`"${String(v??'').replace(/"/g,'""')}"`;
-  let csv='Email,Meno,ID,Interný,Platforma,Zariadenie,OS,App,Krajina,Stav,Obnova,AI požiadavky,AI náklady USD,Registrácia,Posledná aktivita\n';
+  let csv='Email,Meno,ID,Interný,Platforma,Zariadenie,OS,App,Krajina,Stav,Obnova,AI požiadavky,AI náklady USD,Registrácia,Posledná aktivita,Dni s AI,Posledné AI,Nastavenie,Darček do,Kód,Jazyk\n';
   visibleUsers().forEach(u=>{
-    csv+=[u.email,u.display_name,u.fullId,u.internal?'áno':'',u.platform,u.device_model,u.os_version,u.app_version,u.country,STATUS[u.status]?.label,u.premium_expires_at?fDateShort(u.premium_expires_at):'',u.requests||0,(u.cost||0).toFixed(4),fDateShort(u.created_at),fDate(u.last_seen_at)].map(q).join(',')+'\n';
+    csv+=[u.email,u.display_name,u.fullId,u.internal?'áno':'',u.platform,u.device_model,u.os_version,u.app_version,u.country,STATUS[u.status]?.label,u.premium_expires_at?fDateShort(u.premium_expires_at):'',u.requests||0,(u.cost||0).toFixed(4),fDateShort(u.created_at),fDate(u.last_seen_at),u.ai_days??'',u.last_ai_at?fDate(u.last_ai_at):'',u.onboarding_step||'',u.gift_expires_at?fDate(u.gift_expires_at):'',u.promo||'',userLang(u)||''].map(q).join(',')+'\n';
   });
   const blob=new Blob(['﻿'+csv],{type:'text/csv;charset=utf-8;'});
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='subten-pouzivatelia-'+todayKey()+'.csv';a.click();
