@@ -715,14 +715,29 @@ function storeProceeds(fromDay=''){
   return parts.length?parts.join(' + '):fE(0);
 }
 
-// Účty z krajín, kde beží reklama, od začiatku prvej kampane v danej krajine
+// Účty z krajín, kde beží reklama, od začiatku prvej kampane v danej krajine.
+// Apple Ads privádza účty z iPhonu, Google Ads z Androidu. Android účet bez krajiny
+// (appka ju nezapísala) sa ráta od začiatku prvej Google kampane.
 function adAccounts(){
-  const firstByCountry={};
-  adCampaigns().forEach(c=>(c.countries||[]).forEach(cc=>{
-    if(c.start_date&&(!firstByCountry[cc]||c.start_date<firstByCountry[cc]))firstByCountry[cc]=c.start_date;
-  }));
-  // Reklama zatiaľ beží len v Apple Ads, takže sa rátajú iba účty z iPhonu.
-  return{firstByCountry,users:realUsers().filter(u=>u.platform==='ios'&&firstByCountry[u.country]&&dayKey(u.created_at)>=firstByCountry[u.country])};
+  const firstByCountry={},byPlatform={ios:{},android:{}};
+  let androidFirst=null;
+  adCampaigns().forEach(c=>{
+    if(!c.start_date)return;
+    const mine=byPlatform[c.network==='google_ads'?'android':'ios'];
+    if(c.network==='google_ads'&&(!androidFirst||c.start_date<androidFirst))androidFirst=c.start_date;
+    (c.countries||[]).forEach(cc=>{
+      if(!firstByCountry[cc]||c.start_date<firstByCountry[cc])firstByCountry[cc]=c.start_date;
+      if(!mine[cc]||c.start_date<mine[cc])mine[cc]=c.start_date;
+    });
+  });
+  const users=realUsers().filter(u=>{
+    const mine=byPlatform[u.platform];
+    if(!mine)return false;
+    const day=dayKey(u.created_at);
+    if(u.platform==='android'&&!u.country)return!!androidFirst&&day>=androidFirst;
+    return!!mine[u.country]&&day>=mine[u.country];
+  });
+  return{firstByCountry,users};
 }
 
 // ── RENDER ──
