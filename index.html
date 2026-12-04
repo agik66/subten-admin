@@ -458,6 +458,24 @@ details.archive .table-card{margin-top:8px}
             <option value="unknown">Neznáma</option>
           </select>
         </label>
+        <label class="field">Používanie
+          <select id="utf-usage" onchange="onUserTblFilter()">
+            <option value="all">Všetci</option>
+            <option value="active7">Aktívni za 7 dní</option>
+            <option value="active30">Aktívni za 30 dní</option>
+            <option value="ai">Používajú AI</option>
+            <option value="noai">Bez AI</option>
+            <option value="quiet30">Neaktívni 30 a viac dní</option>
+          </select>
+        </label>
+        <label class="field">Zoradiť
+          <select id="utf-sort" onchange="onUserTblFilter()">
+            <option value="new">Najnovší</option>
+            <option value="frequent">Najčastejšie používajú</option>
+            <option value="requests">Najviac AI požiadaviek</option>
+            <option value="seen">Posledná aktivita</option>
+          </select>
+        </label>
         <label class="field">Krajina <select id="utf-country" onchange="onUserTblFilter()"><option value="all">Všetky</option></select></label>
         <label class="field">Reg. od <input type="date" id="utf-from" onchange="onUserTblFilter()"></label>
         <label class="field">do <input type="date" id="utf-to" onchange="onUserTblFilter()"></label>
@@ -466,7 +484,8 @@ details.archive .table-card{margin-top:8px}
         <button class="btn-sm" onclick="clearUserTblFilters()">✕ Vyčistiť</button>
         <span class="utf-count" id="utf-count"></span>
       </div>
-      <div class="table-card"><table id="tbl-users"><thead><tr><th>Používateľ</th><th>Zariadenie</th><th>App</th><th>Krajina</th><th>Stav</th><th>Registrácia</th><th>Posledná aktivita</th><th>AI požiadavky</th><th>AI náklady</th></tr></thead><tbody></tbody></table></div>
+      <div class="table-card"><table id="tbl-users"><thead><tr><th>Používateľ</th><th>Zariadenie</th><th>App</th><th>Krajina</th><th>Stav</th><th>Registrácia</th><th>Posledná aktivita</th><th>Dni s AI</th><th>AI požiadavky</th><th>AI náklady</th></tr></thead><tbody></tbody></table></div>
+      <div class="table-note">Ako často niekto appku používa, vidíme len cez AI: „Dni s AI“ je počet dní, keď použil aspoň jednu AI funkciu (fotka, tréner, jedálniček). Zapisovanie jedla a tréningy bez AI ostávajú v telefóne a panel ich nevidí. Dni, požiadavky a náklady platia pre obdobie zvolené v záložke AI náklady.</div>
       <div class="table-note">Android zatiaľ neposiela zariadenie, verziu ani krajinu, jeho platforma a posledná aktivita sú z prihlásenia. Neznáma platforma znamená účet bez prihlásenia v appke.</div>
 
       <!-- GEO MAP (Power BI style) -->
@@ -1198,7 +1217,7 @@ function renderCohorts(users){
 }
 
 // Filtre tabuľky používateľov (nad načítanými riadkami)
-let userTblFilters={q:'',status:'all',platform:'all',country:'all',from:'',to:'',internal:false,groupByDay:false};
+let userTblFilters={q:'',status:'all',platform:'all',country:'all',usage:'all',sort:'new',from:'',to:'',internal:false,groupByDay:false};
 
 function populateCountryFilter(){
   const sel=document.getElementById('utf-country'),cur=sel.value;
@@ -1214,6 +1233,11 @@ function visibleUsers(){
     if(f.status!=='all'&&u.status!==f.status)return false;
     if(f.platform!=='all'&&(u.platform||'unknown')!==f.platform)return false;
     if(f.country!=='all'&&u.country!==f.country)return false;
+    if(f.usage==='active7'&&!activeWithin(u,7))return false;
+    if(f.usage==='active30'&&!activeWithin(u,30))return false;
+    if(f.usage==='quiet30'&&activeWithin(u,30))return false;
+    if(f.usage==='ai'&&!(u.requests>0))return false;
+    if(f.usage==='noai'&&u.requests>0)return false;
     if(f.q){
       const hay=[u.email,u.id,u.fullId,u.display_name].filter(Boolean).join(' ').toLowerCase();
       if(!hay.includes(f.q.toLowerCase()))return false;
@@ -1231,20 +1255,29 @@ function visibleUsers(){
 function userRowHtml(u){
   const renew=isSubscriber(u)&&u.premium_expires_at?`<span class="cell-sub">${u.inFreePeriod?'prvá platba':'obnova'} ${fDateShort(u.premium_expires_at)}</span>`:'';
   const device=[u.platform==='ios'?'iOS':u.platform==='android'?'Android':null,u.os_version].filter(Boolean).map(esc).join(' ');
-  return`<tr><td>${userLabel(u)}${u.internal?' <span class="badge badge-free">interný</span>':''}${u.email&&u.display_name?`<span class="cell-sub">${esc(u.display_name)}</span>`:''}</td><td>${esc(u.device_model||'—')}<span class="cell-sub">${device||'—'}</span></td><td class="num">${esc(u.app_version||'—')}</td><td>${countryLabel(u.country)}</td><td>${statusBadge(u.status,u.inFreePeriod)}${renew}</td><td class="num">${fDateShort(u.created_at)}</td><td class="num">${fDate(u.last_seen_at)}</td><td class="num">${fmt(u.requests)}</td><td class="num">${fU(u.cost)}</td></tr>`;
+  return`<tr><td>${userLabel(u)}${u.internal?' <span class="badge badge-free">interný</span>':''}${u.email&&u.display_name?`<span class="cell-sub">${esc(u.display_name)}</span>`:''}</td><td>${esc(u.device_model||'—')}<span class="cell-sub">${device||'—'}</span></td><td class="num">${esc(u.app_version||'—')}</td><td>${countryLabel(u.country)}</td><td>${statusBadge(u.status,u.inFreePeriod)}${renew}</td><td class="num">${fDateShort(u.created_at)}</td><td class="num">${fDate(u.last_seen_at)}</td><td class="num">${u.ai_days==null?'—':fmt(u.ai_days)}</td><td class="num">${fmt(u.requests)}</td><td class="num">${fU(u.cost)}</td></tr>`;
 }
 
 function renderUsers(){
   const tbody=document.querySelector('#tbl-users tbody');
-  const list=visibleUsers().sort((a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||'')));
+  const byNew=(a,b)=>String(b.created_at||'').localeCompare(String(a.created_at||''));
+  const bySeen=(a,b)=>String(b.last_seen_at||'').localeCompare(String(a.last_seen_at||''));
+  const sorts={
+    new:byNew,
+    frequent:(a,b)=>(b.ai_days||0)-(a.ai_days||0)||(b.requests||0)-(a.requests||0)||bySeen(a,b),
+    requests:(a,b)=>(b.requests||0)-(a.requests||0)||bySeen(a,b),
+    seen:(a,b)=>bySeen(a,b)||byNew(a,b),
+  };
+  const sortKey=userTblFilters.sort,grouped=userTblFilters.groupByDay&&sortKey==='new';
+  const list=visibleUsers().sort(sorts[sortKey]||byNew);
   document.getElementById('utf-count').textContent=`${list.length} ${plural(list.length,'používateľ','používatelia','používateľov')}`;
-  if(!list.length){tbody.innerHTML='<tr><td colspan="9" class="empty">Žiadni používatelia</td></tr>';return}
-  if(!userTblFilters.groupByDay){tbody.innerHTML=list.map(userRowHtml).join('');return}
+  if(!list.length){tbody.innerHTML='<tr><td colspan="10" class="empty">Žiadni používatelia</td></tr>';return}
+  if(!grouped){tbody.innerHTML=list.map(userRowHtml).join('');return}
   const groups={};
   list.forEach(u=>{const day=u.created_at?dayKey(u.created_at):'—';(groups[day]=groups[day]||[]).push(u)});
   tbody.innerHTML=Object.keys(groups).sort((a,b)=>b.localeCompare(a)).map(day=>{
     const rows=groups[day];
-    return`<tr class="day-group"><td colspan="9">${day==='—'?'Bez dátumu registrácie':fDateShort(day)}<span class="day-count">${rows.length} ${plural(rows.length,'používateľ','používatelia','používateľov')}</span></td></tr>`+rows.map(userRowHtml).join('');
+    return`<tr class="day-group"><td colspan="10">${day==='—'?'Bez dátumu registrácie':fDateShort(day)}<span class="day-count">${rows.length} ${plural(rows.length,'používateľ','používatelia','používateľov')}</span></td></tr>`+rows.map(userRowHtml).join('');
   }).join('');
 }
 
@@ -1254,6 +1287,8 @@ function onUserTblFilter(){
     status:document.getElementById('utf-status').value,
     platform:document.getElementById('utf-platform').value,
     country:document.getElementById('utf-country').value,
+    usage:document.getElementById('utf-usage').value,
+    sort:document.getElementById('utf-sort').value,
     from:document.getElementById('utf-from').value,
     to:document.getElementById('utf-to').value,
     internal:document.getElementById('utf-internal').checked,
@@ -1266,7 +1301,8 @@ function onUserTblFilter(){
 
 function clearUserTblFilters(){
   document.getElementById('utf-search').value='';
-  ['utf-status','utf-platform','utf-country'].forEach(id=>{document.getElementById(id).value='all'});
+  ['utf-status','utf-platform','utf-country','utf-usage'].forEach(id=>{document.getElementById(id).value='all'});
+  document.getElementById('utf-sort').value='new';
   ['utf-from','utf-to'].forEach(id=>{document.getElementById(id).value=''});
   ['utf-internal','utf-groupday'].forEach(id=>{document.getElementById(id).checked=false});
   onUserTblFilter();
