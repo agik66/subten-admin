@@ -349,6 +349,7 @@ details.archive .table-card{margin-top:8px}
       <button class="tab-btn" onclick="switchTab('campaigns')">📣 Kampane a kódy</button>
       <button class="tab-btn" onclick="switchTab('users')">👥 Používatelia</button>
       <button class="tab-btn" onclick="switchTab('ai')">🤖 AI náklady</button>
+      <button class="tab-btn" onclick="switchTab('openrouter')">🔌 OpenRouter</button>
     </div>
 
     <!-- ═══════════════════════════════════ -->
@@ -529,6 +530,28 @@ details.archive .table-card{margin-top:8px}
 
       <div class="section-title">Úlohy</div>
       <div class="table-card"><table id="tbl-tasks"><thead><tr><th>Úloha</th><th>Požiadavky</th><th>Vstup</th><th>Výstup</th><th>Náklady</th></tr></thead><tbody></tbody></table></div>
+    </div>
+
+    <!-- ═══════════════════════════════════ -->
+    <!-- PAGE 5: OPENROUTER                 -->
+    <!-- ═══════════════════════════════════ -->
+    <div class="tab-page" id="page-openrouter">
+      <div class="kpi-row" id="kpi-or-row"></div>
+      <div id="or-notice"></div>
+      <div id="or-body">
+        <div class="charts-grid">
+          <div class="chart-card"><h3>Útrata po dňoch podľa appky (USD)</h3><canvas id="chart-or-daily"></canvas></div>
+          <div class="chart-card"><h3>Požiadavky po dňoch</h3><canvas id="chart-or-req"></canvas></div>
+          <div class="chart-card"><h3>Útrata podľa modelu za 30 dní</h3><canvas id="chart-or-model"></canvas></div>
+        </div>
+
+        <div class="section-title">Appky (kľúče)</div>
+        <div class="table-card"><table id="tbl-or-keys"><thead><tr><th>Appka</th><th>Dnes</th><th>Tento týždeň</th><th>Tento mesiac</th><th>Spolu</th><th>Podiel</th><th>Limit</th><th>Naposledy použitý</th></tr></thead><tbody></tbody></table></div>
+
+        <div class="section-title">Modely za 30 dní</div>
+        <div class="table-card"><table id="tbl-or-models"><thead><tr><th>Model</th><th>Požiadavky</th><th>Vstup</th><th>Výstup</th><th>Útrata</th><th>Na požiadavku</th><th>Podiel</th></tr></thead><tbody></tbody></table></div>
+        <div class="table-note">Toto sú sumy, ktoré OpenRouter naozaj strhol z kreditu, za celú firmu (Subten, AXON, syenit.com). Grafy a modely pokrývajú posledných 30 ukončených dní v čase UTC, dnešok v nich ešte nie je. Záložka AI náklady je odhad z tokenov len pre Subten, preto sa čísla nemusia zhodovať.</div>
+      </div>
     </div>
 
   </div>
@@ -752,6 +775,7 @@ function renderActiveTab(){
   if(activeTab==='campaigns')renderCampaignsPage();
   if(activeTab==='users')renderUsersPage();
   if(activeTab==='ai')renderAiPage();
+  if(activeTab==='openrouter')renderOpenRouterPage();
 }
 
 function destroyChart(id){if(charts[id]){charts[id].destroy();delete charts[id]}}
@@ -1518,6 +1542,57 @@ function renderAiPage(){
 
   renderUsageTable('tbl-models',d.byModel||{},shortModel);
   renderUsageTable('tbl-tasks',d.byTask||{});
+}
+
+// ══════════════════════════════════════════
+// PAGE 5: OPENROUTER — skutočná útrata celej firmy
+// ══════════════════════════════════════════
+function renderOpenRouterPage(){
+  const o=dashData.openRouter||{},cr=o.credits,u=o.usage;
+  const days=u?.days||[],keys=u?.keys||[],models=u?.models||[];
+  const sum=a=>a.reduce((s,x)=>s+(x.cost||0),0);
+  const cost30=sum(days),req30=days.reduce((s,x)=>s+(x.requests||0),0);
+  // Tempo: posledných 7 ukončených dní v kalendári, nie 7 dní s útratou.
+  const since7=new Date(Date.now()-7*864e5).toISOString().slice(0,10);
+  const perDay7=sum(days.filter(x=>x.date>=since7))/7;
+  const perDay=perDay7>0?perDay7:cost30/30;
+  const left=cr&&perDay>0?cr.remaining/perDay:null;
+  const today=keys.reduce((s,k)=>s+(k.usageDaily||0),0);
+  const leftText=left==null?'—':left>730?'viac než 2 roky':left>60?`${Math.round(left/30)} mesiacov`:`${Math.round(left)} dní`;
+  document.getElementById('kpi-or-row').innerHTML=`
+    <div class="kpi green"><div class="kpi-label">Zostatok kreditu</div><div class="kpi-value">${cr?fU(cr.remaining):'—'}</div><div class="kpi-sub">${cr?`minuté ${fU(cr.used)} z ${fU(cr.total)}`:'nezobrazený'}</div></div>
+    <div class="kpi red"><div class="kpi-label">Útrata za 30 dní</div><div class="kpi-value">${u?fU(cost30):'—'}</div><div class="kpi-sub">${u?`${fmt(req30)} požiadaviek`:'nedostupné'}</div></div>
+    <div class="kpi orange"><div class="kpi-label">Priemer na deň</div><div class="kpi-value">${u?fU(perDay):'—'}</div><div class="kpi-sub">${perDay7>0?'za posledných 7 dní':'za 30 dní'}</div></div>
+    <div class="kpi blue"><div class="kpi-label">Kredit vystačí na</div><div class="kpi-value">${leftText}</div><div class="kpi-sub">pri terajšom tempe</div></div>
+    <div class="kpi purple"><div class="kpi-label">Dnes</div><div class="kpi-value">${u?fU(today):'—'}</div><div class="kpi-sub">všetky appky spolu</div></div>
+  `;
+  const notice=document.getElementById('or-notice'),body=document.getElementById('or-body');
+  if(!u){
+    notice.innerHTML='<div class="notice warn">Rozpis spotreby z OpenRouteru neprišiel. Treba správcovský kľúč OPENROUTER_MANAGEMENT_KEY a nasadenú novú verziu servera panela.</div>';
+    body.style.display='none';
+    return;
+  }
+  body.style.display='';
+  notice.innerHTML=u.splitComplete?'':'<div class="notice warn">Rozdelenie podľa appiek je neúplné, OpenRouter na časť otázok neodpovedal. Súčty sú správne.</div>';
+
+  const labels=days.map(x=>fDay(x.date));
+  const names=[...new Set(days.flatMap(x=>Object.keys(x.byKey||{})))].sort((a,b)=>sum(days.map(x=>({cost:x.byKey?.[b]||0})))-sum(days.map(x=>({cost:x.byKey?.[a]||0}))));
+  const rest=days.map(x=>Math.max(0,(x.cost||0)-Object.values(x.byKey||{}).reduce((s,v)=>s+v,0)));
+  const sets=names.map((nm,i)=>({label:nm,data:days.map(x=>x.byKey?.[nm]||0),backgroundColor:CC[i%CC.length],borderRadius:3}));
+  if(rest.some(v=>v>0.00005))sets.push({label:'Ostatné',data:rest,backgroundColor:'#52525b',borderRadius:3});
+  destroyChart('or-daily');
+  charts['or-daily']=new Chart(document.getElementById('chart-or-daily'),{type:'bar',data:{labels,datasets:sets},options:{responsive:true,plugins:{legend:{position:'bottom',labels:{color:'#e4e4e7',font:{size:11},padding:8}}},scales:{x:{...axis({maxTicksLimit:10}),stacked:true},y:{...axis({callback:v=>'$'+Number(v).toFixed(3)}),stacked:true}}}});
+  destroyChart('or-req');
+  charts['or-req']=new Chart(document.getElementById('chart-or-req'),{type:'bar',data:{labels,datasets:[{label:'Požiadavky',data:days.map(x=>x.requests),backgroundColor:'rgba(59,130,246,.7)',borderRadius:4}]},options:{responsive:true,plugins:{legend:{display:false}},scales:{x:axis({maxTicksLimit:10}),y:axis({precision:0})}}});
+  const top=models.slice(0,9),other=sum(models.slice(9));
+  const mLabels=top.map(m=>shortModel(m.model)).concat(other>0?['Ostatné']:[]);
+  destroyChart('or-model');
+  charts['or-model']=new Chart(document.getElementById('chart-or-model'),{type:'doughnut',data:{labels:mLabels,datasets:[{data:top.map(m=>m.cost).concat(other>0?[other]:[]),backgroundColor:CC.slice(0,mLabels.length),borderWidth:0}]},options:{responsive:true,plugins:{legend:{position:'bottom',labels:{color:'#e4e4e7',font:{size:11},padding:8}}},cutout:'60%'}});
+
+  const pct=(v,t)=>t>0?Math.round(v/t*100)+' %':'—';
+  const total=keys.reduce((s,k)=>s+(k.usage||0),0);
+  document.querySelector('#tbl-or-keys tbody').innerHTML=keys.map(k=>`<tr><td>${esc(k.name)}${k.disabled?' <span style="color:var(--text3)">(vypnutý)</span>':''}</td><td class="num">${fU(k.usageDaily)}</td><td class="num">${fU(k.usageWeekly)}</td><td class="num">${fU(k.usageMonthly)}</td><td class="num">${fU(k.usage)}</td><td class="num">${pct(k.usage,total)}</td><td class="num">${k.limit==null?'bez limitu':fU(k.limit)}</td><td>${k.lastUsedAt?fDate(k.lastUsedAt):'nikdy'}</td></tr>`).join('')||'<tr><td colspan="8" class="empty">Žiadne kľúče</td></tr>';
+  document.querySelector('#tbl-or-models tbody').innerHTML=models.map(m=>`<tr><td>${esc(shortModel(m.model))}</td><td class="num">${fmt(m.requests)}</td><td class="num">${fmt(m.promptTokens)}</td><td class="num">${fmt(m.completionTokens)}</td><td class="num">${fU(m.cost)}</td><td class="num">${fU(m.requests?m.cost/m.requests:0)}</td><td class="num">${pct(m.cost,cost30)}</td></tr>`).join('')||'<tr><td colspan="7" class="empty">Za 30 dní žiadna spotreba</td></tr>';
 }
 
 function renderUsageTable(id,obj,keyFn){
